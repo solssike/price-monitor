@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全网商品比价系统</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="container">
+  <header class="header">
+    <h1>全网商品比价系统</h1>
+    <p class="subtitle">淘宝 · 京东 · 拼多多 — 一键比价，淘到最低价</p>
+  </header>
+
+  <div class="search-section">
+    <form id="searchForm" class="search-form">
+      <div class="search-row">
+        <input type="text" id="keyword" placeholder="输入商品名称，如：iPhone 16 手机壳" required autofocus>
+        <select id="maxPage">
+          <option value="1">1页</option>
+          <option value="2" selected>2页</option>
+          <option value="3">3页</option>
+        </select>
+        <button type="submit" id="searchBtn">搜索比价</button>
+      </div>
+      <div class="search-tips">搜索即表示您同意仅抓取公开页面数据，请合理使用，勿高频请求</div>
+    </form>
+  </div>
+
+  <div id="loading" class="loading" style="display:none">
+    <div class="spinner"></div>
+    <p>正在搜索比价中，请稍候...</p>
+    <p class="loading-sub">正在抓取淘宝、京东、拼多多公开数据</p>
+  </div>
+
+  <div id="error" class="error" style="display:none">
+    <span id="errorMsg"></span>
+    <button onclick="closeError()">&times;</button>
+  </div>
+
+  <div id="resultSection" class="result-section" style="display:none">
+    <div class="result-header">
+      <div class="result-stats">
+        搜索 <strong id="resultKeyword"></strong>，
+        共找到 <strong id="resultTotal">0</strong> 件商品
+        <span class="platform-badges" id="platformBadges"></span>
+      </div>
+      <div class="result-actions">
+        <button onclick="exportData()" id="exportBtn" class="btn-export">导出 Excel</button>
+        <button onclick="scrollToLowest()" class="btn-lowest">跳到最低价</button>
+      </div>
+    </div>
+
+    <div id="lowestBanner" class="lowest-banner" style="display:none">
+      <span class="lowest-label">最低价</span>
+      <span id="lowestTitle"></span>
+      <span class="lowest-price" id="lowestPrice"></span>
+      <span class="lowest-platform" id="lowestPlatform"></span>
+    </div>
+
+    <div class="filter-bar">
+      <label>排序：</label>
+      <select id="sortSelect" onchange="sortItems()">
+        <option value="price_asc">价格从低到高</option>
+        <option value="price_desc">价格从高到低</option>
+        <option value="sales_desc">销量从高到低</option>
+        <option value="default">默认排序</option>
+      </select>
+      <label style="margin-left:16px">平台：</label>
+      <select id="platformFilter" onchange="filterItems()">
+        <option value="all">全部</option>
+        <option value="taobao">淘宝</option>
+        <option value="jd">京东</option>
+        <option value="pdd">拼多多</option>
+      </select>
+    </div>
+
+    <div class="table-wrapper">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th data-sort="platform">平台</th>
+            <th data-sort="title">商品名称</th>
+            <th data-sort="price" class="sortable">价格 (¥)<span class="sort-arrow"></span></th>
+            <th data-sort="coupon_price" class="sortable">券后价 (¥)</th>
+            <th data-sort="sales" class="sortable">销量</th>
+            <th>店铺</th>
+            <th>链接</th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="instructions">
+    <h3>使用说明</h3>
+    <ol>
+      <li><strong>输入商品名称</strong> — 在搜索框中输入想要比价的商品关键词（如"iPhone 16 手机壳"）</li>
+      <li><strong>选择搜索页数</strong> — 每平台可搜索1-3页，页数越多数据越全但等待时间越长</li>
+      <li><strong>点击搜索</strong> — 系统自动爬取淘宝、京东、拼多多的公开商品数据</li>
+      <li><strong>查看结果</strong> — 表格展示所有商品，最低价商品高亮显示</li>
+      <li><strong>筛选排序</strong> — 可按价格/销量排序，按平台筛选</li>
+      <li><strong>导出表格</strong> — 点击"导出 Excel"下载完整的比价表格</li>
+    </ol>
+    <div class="notice">
+      <strong>免责声明：</strong>本工具仅抓取各平台的公开搜索页面数据，包含随机延时以防反爬机制。
+      请合理控制请求频率，不得用于商业爬虫或高频抓取。数据仅供参考，实际价格以各平台页面为准。
+      请遵守各平台的服务条款。
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>全网商品比价系统 &copy; 2025</p>
+  </footer>
+</div>
+
+<iframe id="downloadFrame" style="display:none"></iframe>
+
+<script>
+let allItems = [];
+let searchId = '';
+
+document.getElementById('searchForm').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const keyword = document.getElementById('keyword').value.trim();
+  const maxPage = parseInt(document.getElementById('maxPage').value);
+
+  if (!keyword) return;
+
+  showLoading();
+  closeError();
+
+  try {
+    const resp = await fetch('/api/search', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ keyword, max_page: maxPage })
+    });
+    const result = await resp.json();
+
+    if (result.status !== 200) {
+      showError(result.message || '搜索失败');
+      return;
+    }
+
+    allItems = result.data.items || [];
+    searchId = result.data.search_id;
+    renderResults(result.data);
+  } catch (err) {
+    showError('网络错误: ' + err.message);
+  }
+});
+
+function renderResults(data) {
+  document.getElementById('resultKeyword').textContent = data.keyword;
+  document.getElementById('resultTotal').textContent = data.total;
+
+  const badges = document.getElementById('platformBadges');
+  badges.innerHTML = (data.platforms || []).map(p => {
+    const names = { taobao: '淘宝', jd: '京东', pdd: '拼多多' };
+    return `<span class="badge badge-${p}">${names[p] || p}</span>`;
+  }).join(' ');
+
+  const lb = document.getElementById('lowestBanner');
+  if (data.lowest_price_item) {
+    lb.style.display = 'flex';
+    document.getElementById('lowestTitle').textContent = data.lowest_price_item.title;
+    document.getElementById('lowestPrice').textContent = '¥' + data.lowest_price_item.price;
+    document.getElementById('lowestPlatform').textContent = data.lowest_price_item.platform;
+  } else {
+    lb.style.display = 'none';
+  }
+
+  document.getElementById('sortSelect').value = 'price_asc';
+  document.getElementById('platformFilter').value = 'all';
+  sortItems();
+
+  document.getElementById('resultSection').style.display = 'block';
+  document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderTable(items) {
+  const tbody = document.getElementById('resultBody');
+  tbody.innerHTML = '';
+
+  if (!items || items.length === 0) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td colspan="7" class="empty-row">未找到商品数据</td>';
+    tbody.appendChild(tr);
+    return;
+  }
+
+  const platformNames = { taobao: '淘宝', jd: '京东', pdd: '拼多多' };
+  const prices = items.map(i => i.price);
+  const minPrice = Math.min(...prices);
+
+  items.forEach((item, idx) => {
+    const tr = document.createElement('tr');
+    const isLowest = item.price === minPrice;
+    if (isLowest) tr.classList.add('row-lowest');
+
+    const platName = platformNames[item.platform] || item.platform;
+
+    const linkHtml = item.link
+      ? `<a href="${item.link}" target="_blank" rel="noopener">查看</a>`
+      : '<span class="no-link">无链接</span>';
+
+    tr.innerHTML =
+      `<td><span class="platform-tag tag-${item.platform}">${platName}</span></td>` +
+      `<td class="title-cell" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</td>` +
+      `<td class="price-cell">¥${item.price.toFixed(2)}</td>` +
+      `<td class="price-cell">¥${item.coupon_price.toFixed(2)}</td>` +
+      `<td class="sales-cell">${formatSales(item.sales)}</td>` +
+      `<td>${escapeHtml(item.shop || '-')}</td>` +
+      `<td class="link-cell">${linkHtml}</td>`;
+
+    tbody.appendChild(tr);
+  });
+}
+
+function sortItems() {
+  const sortBy = document.getElementById('sortSelect').value;
+  let sorted = [...allItems];
+
+  switch (sortBy) {
+    case 'price_asc':
+      sorted.sort((a, b) => a.price - b.price);
+      break;
+    case 'price_desc':
+      sorted.sort((a, b) => b.price - a.price);
+      break;
+    case 'sales_desc':
+      sorted.sort((a, b) => (b.sales || 0) - (a.sales || 0));
+      break;
+    default:
+      break;
+  }
+
+  filterAndRender(sorted);
+}
+
+function filterItems() {
+  sortItems();
+}
+
+function filterAndRender(sorted) {
+  const platform = document.getElementById('platformFilter').value;
+  let filtered = sorted;
+  if (platform !== 'all') {
+    filtered = sorted.filter(i => i.platform === platform);
+  }
+  renderTable(filtered);
+  updateStats(filtered.length);
+}
+
+function updateStats(count) {
+  const totalEl = document.getElementById('resultTotal');
+  totalEl.textContent = count + '/' + allItems.length;
+}
+
+async function exportData() {
+  if (!searchId) {
+    showError('请先搜索再导出');
+    return;
+  }
+
+  const btn = document.getElementById('exportBtn');
+  btn.disabled = true;
+  btn.textContent = '导出中...';
+
+  try {
+    const resp = await fetch('/api/export', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ search_id: searchId })
+    });
+    const result = await resp.json();
+
+    if (result.status === 200 && result.data) {
+      window.location.href = result.data.download_url;
+    } else {
+      showError(result.message || '导出失败');
+    }
+  } catch (err) {
+    showError('导出错误: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '导出 Excel';
+  }
+}
+
+function scrollToLowest() {
+  const row = document.querySelector('.row-lowest');
+  if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function showLoading() {
+  document.getElementById('loading').style.display = 'block';
+  document.getElementById('resultSection').style.display = 'none';
+  document.getElementById('searchBtn').disabled = true;
+  document.getElementById('searchBtn').textContent = '搜索中...';
+}
+
+function showError(msg) {
+  document.getElementById('errorMsg').textContent = msg;
+  document.getElementById('error').style.display = 'flex';
+}
+
+function closeError() {
+  document.getElementById('error').style.display = 'none';
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function formatSales(sales) {
+  if (!sales) return '0';
+  if (sales >= 10000) return (sales / 10000).toFixed(1) + '万';
+  return sales.toLocaleString();
+}
+</script>
+</body>
+</html>

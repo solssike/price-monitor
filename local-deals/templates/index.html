@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>本地优惠采集系统</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="logo">本地优惠采集</h1>
+      <div class="topbar-info">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="lastUpdateLabel">未采集</span>
+        <button class="btn btn-sm" onclick="refreshStatus()" title="刷新状态">⟳</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <section class="panel search-panel">
+        <h3>搜索条件</h3>
+        <form id="searchForm">
+          <div class="form-group">
+            <label>城市</label>
+            <select id="city">
+              <option value="北京">北京</option>
+              <option value="上海">上海</option>
+              <option value="广州">广州</option>
+              <option value="深圳">深圳</option>
+              <option value="杭州">杭州</option>
+              <option value="成都">成都</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>关键词</label>
+            <input type="text" id="keyword" placeholder="如：火锅、日料、咖啡" value="优惠">
+          </div>
+          <div class="form-group">
+            <label>页数/平台</label>
+            <select id="maxPage">
+              <option value="1">1 页</option>
+              <option value="2" selected>2 页</option>
+              <option value="3">3 页</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="searchBtn">开始采集</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h3>筛选</h3>
+        <div class="form-group">
+          <label>商圈</label>
+          <select id="filterDistrict">
+            <option value="">全部</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>平台</label>
+          <select id="filterPlatform">
+            <option value="">全部</option>
+            <option value="meituan">美团</option>
+            <option value="dianping">大众点评</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>分类</label>
+          <select id="filterCategory">
+            <option value="">全部</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>排序</label>
+          <select id="sortBy">
+            <option value="price">价格</option>
+            <option value="discount">折扣</option>
+            <option value="sales">销量</option>
+            <option value="end_date">到期日</option>
+          </select>
+        </div>
+        <button class="btn btn-block" onclick="applyFilter()">应用筛选</button>
+      </section>
+
+      <section class="panel">
+        <h3>定时任务</h3>
+        <div class="form-group">
+          <label>时间</label>
+          <select id="schedHour">
+            <option value="4">04:00</option>
+            <option value="5">05:00</option>
+            <option value="6" selected>06:00</option>
+            <option value="7">07:00</option>
+            <option value="8">08:00</option>
+            <option value="12">12:00</option>
+            <option value="18">18:00</option>
+            <option value="22">22:00</option>
+          </select>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-sm" onclick="startScheduler()">启动</button>
+          <button class="btn btn-sm btn-danger" onclick="stopScheduler()">停止</button>
+        </div>
+        <div id="schedStatus" class="sched-info">未启动</div>
+      </section>
+
+      <section class="panel">
+        <h3>导出</h3>
+        <button class="btn btn-success btn-block" onclick="exportDeals()">导出优惠清单</button>
+        <label class="checkbox-label">
+          <input type="checkbox" id="includeExpired"> 包含已过期
+        </label>
+      </section>
+    </aside>
+
+    <!-- Main -->
+    <main class="main">
+      <!-- Stats bar -->
+      <div class="stats-bar" id="statsBar">
+        <div class="stat"><span class="stat-num" id="statActive">0</span><span class="stat-label">有效优惠</span></div>
+        <div class="stat"><span class="stat-num" id="statExpired">0</span><span class="stat-label">已过期</span></div>
+        <div class="stat"><span class="stat-num" id="statDistricts">0</span><span class="stat-label">商圈</span></div>
+        <div class="stat"><span class="stat-num" id="statPlatforms">0</span><span class="stat-label">平台</span></div>
+      </div>
+
+      <!-- Districts tabs -->
+      <div class="district-tabs" id="districtTabs"></div>
+
+      <!-- Loading -->
+      <div class="loading" id="loading" style="display:none">
+        <div class="spinner"></div>
+        <p>正在采集各平台优惠数据...</p>
+        <p class="loading-sub">美团 + 大众点评 · 内置随机延时防封禁</p>
+      </div>
+
+      <!-- Error -->
+      <div class="alert alert-error" id="errorBox" style="display:none">
+        <span id="errorMsg"></span>
+        <button onclick="closeError()">&times;</button>
+      </div>
+
+      <!-- Success -->
+      <div class="alert alert-success" id="successBox" style="display:none">
+        <span id="successMsg"></span>
+        <button onclick="closeSuccess()">&times;</button>
+      </div>
+
+      <!-- Deals grid -->
+      <div class="deals-grid" id="dealsGrid">
+        <div class="empty-state">
+          <div class="empty-icon">📋</div>
+          <p>点击左侧「开始采集」获取优惠信息</p>
+          <p class="empty-sub">系统将自动抓取美团和大众点评公开团购数据</p>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<iframe id="dlFrame" style="display:none"></iframe>
+
+<script>
+// ====== State ======
+let allActive = [];
+let allExpired = [];
+let districts = {};
+let currentFilter = { district: '', platform: '', category: '', sort: 'price', dir: 'asc' };
+
+// ====== Init ======
+document.addEventListener('DOMContentLoaded', () => {
+  refreshStatus();
+  document.getElementById('searchForm').addEventListener('submit', onSearch);
+});
+
+// ====== API ======
+async function api(url, body) {
+  const opt = { headers: { 'Content-Type': 'application/json' } };
+  if (body) { opt.method = 'POST'; opt.body = JSON.stringify(body); }
+  const resp = await fetch(url, opt);
+  return resp.json();
+}
+
+// ====== Search ======
+async function onSearch(e) {
+  e.preventDefault();
+  const keyword = document.getElementById('keyword').value.trim() || '优惠';
+  const city = document.getElementById('city').value;
+  const maxPage = parseInt(document.getElementById('maxPage').value);
+
+  showLoading();
+  closeError(); closeSuccess();
+
+  try {
+    const res = await api('/api/deals', { keyword, city, max_page: maxPage });
+    if (res.code !== 200) { showError(res.msg); hideLoading(); return; }
+    allActive = res.data.active || [];
+    allExpired = res.data.expired || [];
+    districts = res.data.districts || {};
+    updateUI(res.data);
+    showSuccess(`采集完成：${res.data.active_count} 条有效优惠`);
+  } catch (err) {
+    showError('请求失败: ' + err.message);
+  }
+  hideLoading();
+}
+
+// ====== Manual Scan ======
+async function manualScan() {
+  const city = document.getElementById('city').value;
+  const keyword = document.getElementById('keyword').value.trim() || '优惠';
+  const maxPage = parseInt(document.getElementById('maxPage').value);
+
+  showLoading();
+  closeError(); closeSuccess();
+  document.getElementById('searchBtn').disabled = true;
+  document.getElementById('searchBtn').textContent = '采集中...';
+
+  try {
+    const res = await api('/api/scan', { city, keyword, max_page: maxPage });
+    if (res.code !== 200 && res.code !== 429) {
+      showError(res.msg); hideLoading(); return;
+    }
+    showSuccess('后台采集已启动，请稍后刷新');
+
+    // Poll for completion
+    let attempts = 0;
+    const poll = setInterval(async () => {
+      try {
+        const s = await api('/api/scan/status');
+        if (!s.data || !s.data.is_running) {
+          clearInterval(poll);
+          await refreshStatus();
+          const st = await api('/api/status');
+          if (st.data) {
+            allActive = []; allExpired = []; districts = {};
+            updateUIFromStatus(st.data);
+          }
+          hideLoading();
+          document.getElementById('searchBtn').disabled = false;
+          document.getElementById('searchBtn').textContent = '开始采集';
+        }
+      } catch(e) { clearInterval(poll); }
+      if (++attempts > 60) { clearInterval(poll); hideLoading(); }
+    }, 3000);
+  } catch(err) {
+    showError(err.message);
+    hideLoading();
+    document.getElementById('searchBtn').disabled = false;
+    document.getElementById('searchBtn').textContent = '开始采集';
+  }
+}
+
+// ====== Filter & Sort ======
+async function applyFilter() {
+  const district = document.getElementById('filterDistrict').value;
+  const platform = document.getElementById('filterPlatform').value;
+  const category = document.getElementById('filterCategory').value;
+  const sortBy = document.getElementById('sortBy').value;
+
+  const params = new URLSearchParams({ district, platform, category, sort: sortBy, dir: 'asc' });
+  if (sortBy === 'sales') params.set('dir', 'desc');
+
+  try {
+    const res = await api(`/api/deals/active?${params}`);
+    if (res.code === 200 && res.data) {
+      renderDeals(res.data.deals);
+    }
+  } catch(e) { showError(e.message); }
+}
+
+// ====== UI Update ======
+function updateUI(data) {
+  document.getElementById('statActive').textContent = data.active_count;
+  document.getElementById('statExpired').textContent = data.expired_count;
+  document.getElementById('statDistricts').textContent = Object.keys(data.districts || {}).length;
+  document.getElementById('statPlatforms').textContent = (data.platforms || []).length;
+  document.getElementById('lastUpdateLabel').textContent = '更新: ' + (data.scraped_at || '刚刚');
+
+  // District tabs
+  const tabs = document.getElementById('districtTabs');
+  const distList = data.district_list || Object.keys(data.districts || {});
+  tabs.innerHTML = '<button class="tab active" onclick="filterByDistrict(this, \'\')">全部</button>';
+  distList.forEach(d => {
+    const count = data.districts[d] || 0;
+    tabs.innerHTML += `<button class="tab" onclick="filterByDistrict(this, '${d}')">${d} <small>${count}</small></button>`;
+  });
+
+  // Filter dropdowns
+  const distSel = document.getElementById('filterDistrict');
+  distSel.innerHTML = '<option value="">全部</option>';
+  distList.forEach(d => { distSel.innerHTML += `<option value="${d}">${d}</option>`; });
+
+  const catSel = document.getElementById('filterCategory');
+  catSel.innerHTML = '<option value="">全部</option>';
+  (data.categories || []).forEach(c => { catSel.innerHTML += `<option value="${c}">${c}</option>`; });
+
+  renderDeals(data.active || []);
+}
+
+function updateUIFromStatus(data) {
+  document.getElementById('statActive').textContent = data.active_count || 0;
+  document.getElementById('statExpired').textContent = data.expired_count || 0;
+  document.getElementById('statDistricts').textContent = (data.districts || []).length;
+  document.getElementById('statPlatforms').textContent = (data.platforms || []).length;
+  document.getElementById('lastUpdateLabel').textContent = '更新: ' + (data.last_scan || '从未');
+  document.getElementById('statusDot').className = 'status-dot' + (data.active_count > 0 ? ' online' : '');
+}
+
+// ====== Filter by district ======
+async function filterByDistrict(btn, district) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('filterDistrict').value = district;
+  applyFilter();
+}
+
+// ====== Render ======
+function renderDeals(deals) {
+  const grid = document.getElementById('dealsGrid');
+  if (!deals || deals.length === 0) {
+    grid.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><p>未找到匹配的优惠</p></div>`;
+    return;
+  }
+
+  const platformMap = { meituan: '美团', dianping: '大众点评' };
+  let html = '';
+  deals.forEach(d => {
+    const plat = platformMap[d.platform] || d.platform;
+    const expired = isExpired(d.end_date);
+    html += `
+      <div class="deal-card ${expired ? 'expired' : ''}" onclick="openLink('${d.url || ''}')">
+        <div class="card-header">
+          <span class="platform-tag tag-${d.platform}">${plat}</span>
+          ${d.discount ? `<span class="discount-tag">${(d.discount * 10).toFixed(d.discount < 1 ? 1 : 0)}折</span>` : ''}
+          ${expired ? '<span class="expired-tag">已过期</span>' : ''}
+          ${d.district ? `<span class="district-tag">${d.district}</span>` : ''}
+        </div>
+        <div class="card-title" title="${escapeHtml(d.title)}">${escapeHtml(d.title)}</div>
+        <div class="card-shop">${escapeHtml(d.shop || '')}</div>
+        <div class="card-prices">
+          <span class="deal-price">¥${(d.deal_price || 0).toFixed(2)}</span>
+          <span class="original-price">¥${(d.original_price || 0).toFixed(2)}</span>
+        </div>
+        <div class="card-meta">
+          <span>已售 ${formatNum(d.sales || 0)}</span>
+          <span>${d.category || ''}</span>
+          ${d.end_date ? `<span>${d.end_date}</span>` : ''}
+        </div>
+      </div>`;
+  });
+  grid.innerHTML = html;
+}
+
+// ====== Export ======
+async function exportDeals() {
+  const include = document.getElementById('includeExpired').checked;
+  try {
+    const res = await api('/api/export', { include_expired: include });
+    if (res.code === 200 && res.data) {
+      window.location.href = res.data.download_url;
+    } else {
+      showError(res.msg || '导出失败');
+    }
+  } catch(e) { showError(e.message); }
+}
+
+// ====== Scheduler ======
+async function startScheduler() {
+  const hour = document.getElementById('schedHour').value;
+  const city = document.getElementById('city').value;
+  const keyword = document.getElementById('keyword').value.trim() || '优惠';
+  try {
+    const res = await api('/api/scheduler/start', { city, keyword, hour: parseInt(hour), minute: 0 });
+    if (res.code === 200) {
+      document.getElementById('schedStatus').textContent = `每天 ${hour}:00 采集`;
+      document.getElementById('schedStatus').style.color = 'var(--success)';
+      showSuccess(res.msg);
+    }
+  } catch(e) { showError(e.message); }
+}
+
+async function stopScheduler() {
+  try {
+    const res = await api('/api/scheduler/stop');
+    if (res.code === 200) {
+      document.getElementById('schedStatus').textContent = '已停止';
+      document.getElementById('schedStatus').style.color = 'var(--danger)';
+      showSuccess(res.msg);
+    }
+  } catch(e) { showError(e.message); }
+}
+
+async function refreshStatus() {
+  try {
+    const res = await api('/api/status');
+    if (res.code === 200 && res.data) {
+      const d = res.data;
+      document.getElementById('lastUpdateLabel').textContent = '更新: ' + (d.last_scan || '从未采集');
+      document.getElementById('statusDot').className = 'status-dot' + (d.active_count > 0 ? ' online' : '');
+      document.getElementById('statActive').textContent = d.active_count;
+      document.getElementById('statExpired').textContent = d.expired_count;
+      document.getElementById('statDistricts').textContent = (d.districts || []).length;
+      document.getElementById('statPlatforms').textContent = (d.platforms || []).length;
+
+      const sched = d.scheduler_running;
+      const logs = d.scheduler_logs || [];
+      const schedEl = document.getElementById('schedStatus');
+      if (sched) {
+        const nextRun = logs.length > 0 ? logs[0].time : '已启动';
+        schedEl.textContent = `运行中 · ${nextRun}`;
+        schedEl.style.color = 'var(--success)';
+      } else {
+        schedEl.textContent = '未启动';
+        schedEl.style.color = 'var(--text-light)';
+      }
+      document.getElementById('statDistricts').textContent = (d.districts || []).length;
+    }
+  } catch(e) { /* ignore */ }
+}
+
+// ====== Helpers ======
+function showLoading() { document.getElementById('loading').style.display = 'block'; }
+function hideLoading() { document.getElementById('loading').style.display = 'none'; }
+function showError(msg) {
+  document.getElementById('errorMsg').textContent = msg;
+  document.getElementById('errorBox').style.display = 'flex';
+}
+function closeError() { document.getElementById('errorBox').style.display = 'none'; }
+function showSuccess(msg) {
+  document.getElementById('successMsg').textContent = msg;
+  document.getElementById('successBox').style.display = 'flex';
+  setTimeout(closeSuccess, 4000);
+}
+function closeSuccess() { document.getElementById('successBox').style.display = 'none'; }
+
+function isExpired(dateStr) {
+  if (!dateStr) return false;
+  return new Date(dateStr) < new Date();
+}
+
+function formatNum(n) {
+  if (!n) return '0';
+  if (n >= 10000) return (n / 10000).toFixed(1) + '万';
+  return n.toLocaleString();
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function openLink(url) {
+  if (url) window.open(url, '_blank');
+}
+</script>
+</body>
+</html>

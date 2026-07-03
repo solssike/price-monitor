@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3C数码价格监控系统</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="logo">3C数码价格监控</h1>
+      <nav class="nav">
+        <a class="nav-item active" data-tab="dashboard" onclick="switchTab(this)">监控面板</a>
+        <a class="nav-item" data-tab="products" onclick="switchTab(this)">商品管理</a>
+        <a class="nav-item" data-tab="drops" onclick="switchTab(this)">降价提醒</a>
+        <a class="nav-item" data-tab="settings" onclick="switchTab(this)">系统设置</a>
+      </nav>
+      <div class="topbar-right">
+        <span class="status-badge" id="schedBadge">定时: 关闭</span>
+        <span class="status-dot" id="statusDot"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== DASHBOARD ==================== -->
+  <section class="tab-content active" id="tab-dashboard">
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-num" id="statProducts">0</div><div class="stat-label">监控商品</div></div>
+      <div class="stat-card"><div class="stat-num" id="statDrops">0</div><div class="stat-label">降价记录</div></div>
+      <div class="stat-card"><div class="stat-num" id="statSaved">¥0</div><div class="stat-label">累计节省</div></div>
+      <div class="stat-card"><div class="stat-num" id="statLastUpdate">--</div><div class="stat-label">上次采集</div></div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn btn-primary" onclick="manualScrapeAll()">全量采集</button>
+      <button class="btn" onclick="exportPriceReport()">导出报告</button>
+      <button class="btn" onclick="refreshDashboard()">刷新</button>
+    </div>
+
+    <div class="table-wrap">
+      <table id="dashboardTable">
+        <thead><tr>
+          <th>商品</th><th>型号</th><th>平台</th><th>价格</th><th>券后价</th>
+          <th>销量</th><th>店铺</th><th>状态</th><th>操作</th>
+        </tr></thead>
+        <tbody id="dashboardBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ==================== PRODUCTS ==================== -->
+  <section class="tab-content" id="tab-products">
+    <div class="panel">
+      <h3>添加监控商品</h3>
+      <form id="addForm" class="form-row" onsubmit="addProduct(event)">
+        <input type="text" id="pName" placeholder="商品名称 如: iPhone 16 Pro" required>
+        <input type="text" id="pModel" placeholder="型号 如: A3296" required>
+        <input type="text" id="pCategory" placeholder="分类(可选)">
+        <input type="number" id="pTarget" placeholder="目标价" step="0.01">
+        <input type="number" id="pMax" placeholder="最高价" step="0.01">
+        <button type="submit" class="btn btn-primary">添加</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h3>批量导入</h3>
+      <p class="hint">每行一个: 商品名称 | 型号 | 分类 | 目标价 | 最高价</p>
+      <textarea id="batchInput" rows="6" placeholder="iPhone 16 Pro | A3296 | 手机 | 7999 | 8999&#10;MacBook Air M3 | MRY23 | 笔记本 | 8999 | 10999&#10;RTX 4070 Ti | 4070Ti | 显卡 | 4499 | 5499"></textarea>
+      <div class="form-actions">
+        <button class="btn btn-primary" onclick="batchImport()">批量导入</button>
+        <button class="btn" onclick="previewBatch()">预览</button>
+      </div>
+      <div id="batchPreview"></div>
+    </div>
+
+    <div class="table-wrap">
+      <table><thead><tr>
+        <th>ID</th><th>名称</th><th>型号</th><th>分类</th><th>目标价</th><th>最高价</th><th>创建时间</th><th>操作</th>
+      </tr></thead>
+      <tbody id="productListBody"></tbody></table>
+    </div>
+  </section>
+
+  <!-- ==================== DROPS ==================== -->
+  <section class="tab-content" id="tab-drops">
+    <div class="toolbar">
+      <button class="btn btn-primary" onclick="exportDrops('xlsx')">导出Excel</button>
+      <button class="btn" onclick="exportDrops('txt')">导出TXT</button>
+      <button class="btn" onclick="refreshDrops()">刷新</button>
+    </div>
+
+    <div class="log-box" id="dropsLog">
+      <pre id="dropsContent">加载中...</pre>
+    </div>
+  </section>
+
+  <!-- ==================== SETTINGS ==================== -->
+  <section class="tab-content" id="tab-settings">
+    <div class="panel">
+      <h3>定时监控</h3>
+      <form onsubmit="updateScheduler(event)" class="form-row">
+        <label>间隔时间(小时):</label>
+        <select id="schedInterval">
+          <option value="1">1小时</option>
+          <option value="2">2小时</option>
+          <option value="3" selected>3小时</option>
+          <option value="6">6小时</option>
+          <option value="12">12小时</option>
+          <option value="24">24小时</option>
+        </select>
+        <button type="submit" class="btn btn-primary" id="schedStartBtn">启动</button>
+        <button type="button" class="btn btn-danger" onclick="stopSched()">停止</button>
+      </form>
+      <div class="sched-info" id="schedInfo">状态: 未启动</div>
+    </div>
+
+    <div class="panel">
+      <h3>数据清理</h3>
+      <p class="hint">自动清理90天前的价格记录和降价日志，避免磁盘堆积</p>
+      <button class="btn" onclick="manualCleanup()">立即清理</button>
+      <span id="cleanupResult" style="margin-left:12px;color:var(--success);"></span>
+    </div>
+
+    <div class="panel">
+      <h3>系统状态</h3>
+      <pre id="sysInfo" class="sys-info"></pre>
+    </div>
+  </section>
+
+  <!-- ====== Loading overlay ====== -->
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <p id="loadingText">采集进行中...</p>
+  </div>
+</div>
+
+<script>
+// ====== Config ======
+const TAB = { DASHBOARD: 'dashboard', PRODUCTS: 'products', DROPS: 'drops', SETTINGS: 'settings' };
+
+// ====== API helper ======
+async function api(url, body) {
+  const opt = { headers: { 'Content-Type': 'application/json' } };
+  if (body) { opt.method = 'POST'; opt.body = JSON.stringify(body); }
+  const resp = await fetch(url, opt);
+  return resp.json();
+}
+
+// ====== Tab switching ======
+function switchTab(el) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  const tab = document.getElementById('tab-' + el.dataset.tab);
+  if (tab) tab.classList.add('active');
+  if (el.dataset.tab === 'dashboard') refreshDashboard();
+  if (el.dataset.tab === 'products') refreshProductList();
+  if (el.dataset.tab === 'drops') refreshDrops();
+  if (el.dataset.tab === 'settings') refreshSettings();
+}
+
+// ====== Loading ======
+function showLoading(text) {
+  document.getElementById('loadingText').textContent = text || '处理中...';
+  document.getElementById('loadingOverlay').style.display = 'flex';
+}
+function hideLoading() { document.getElementById('loadingOverlay').style.display = 'none'; }
+
+// ====== Dashboard ======
+async function refreshDashboard() {
+  try {
+    const [prices, drops, status] = await Promise.all([
+      api('/api/prices'), api('/api/drops/stats'), api('/api/status')
+    ]);
+    const data = prices.data || [];
+    const ds = drops.data || {};
+    const st = status.data || {};
+
+    document.getElementById('statDrops').textContent = ds.count || 0;
+    document.getElementById('statSaved').textContent = '¥' + (ds.total_saved || 0).toFixed(0);
+    document.getElementById('statProducts').textContent = st.products_count || 0;
+
+    const lastRun = (st.scheduler && st.scheduler.last_run_at) || '--';
+    document.getElementById('statLastUpdate').textContent = lastRun.slice(5, 16) || '--';
+
+    renderDashboard(data);
+  } catch(e) { console.error(e); }
+}
+
+function renderDashboard(data) {
+  const tbody = document.getElementById('dashboardBody');
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">暂无数据，请先添加商品并采集</td></tr>';
+    return;
+  }
+
+  const platformMap = { jd: '京东', tmall: '天猫', pdd: '拼多多' };
+  const platformClass = { jd: 'tag-jd', tmall: 'tag-tmall', pdd: 'tag-pdd' };
+
+  let html = '';
+  data.forEach(item => {
+    const isUsed = item.is_used;
+    const isRefurb = item.is_refurbished;
+    const isOverseas = item.is_overseas;
+    const invalid = isUsed || isRefurb || isOverseas;
+
+    let statusText = '国行正品';
+    let statusClass = 'status-ok';
+    if (isUsed) { statusText = '二手'; statusClass = 'status-bad'; }
+    else if (isRefurb) { statusText = '翻新'; statusClass = 'status-bad'; }
+    else if (isOverseas) { statusText = '海外版'; statusClass = 'status-bad'; }
+
+    html += `<tr class="${invalid ? 'row-invalid' : ''}">
+      <td><strong>${esc(item.name || '')}</strong></td>
+      <td>${esc(item.model || '')}</td>
+      <td><span class="tag ${platformClass[item.platform] || ''}">${platformMap[item.platform] || item.platform}</span></td>
+      <td class="price-cell">${item.price ? '¥' + item.price.toFixed(2) : '--'}</td>
+      <td>${item.coupon_price ? '¥' + item.coupon_price.toFixed(2) : '--'}</td>
+      <td>${item.sales ? formatNum(item.sales) : '--'}</td>
+      <td>${esc(item.shop || '')}</td>
+      <td><span class="${statusClass}">${statusText}</span></td>
+      <td><button class="btn btn-sm" onclick="scrapeOne(${item.id})">采集</button></td>
+    </tr>`;
+  });
+  tbody.innerHTML = html;
+}
+
+async function manualScrapeAll() {
+  showLoading('全量采集中，请稍候...');
+  try {
+    await api('/api/scrape', {});
+    await refreshDashboard();
+  } catch(e) { alert('采集失败: ' + e.message); }
+  hideLoading();
+}
+
+async function scrapeOne(pid) {
+  showLoading('采集中...');
+  try {
+    await api('/api/scrape', { product_id: pid });
+    await refreshDashboard();
+  } catch(e) { alert('采集失败: ' + e.message); }
+  hideLoading();
+}
+
+async function exportPriceReport() {
+  try {
+    const res = await api('/api/export/prices', {});
+    if (res.data && res.data.url) window.location.href = res.data.url;
+  } catch(e) { alert('导出失败: ' + e.message); }
+}
+
+// ====== Products ======
+async function refreshProductList() {
+  try {
+    const res = await api('/api/products');
+    renderProductList(res.data || []);
+  } catch(e) { console.error(e); }
+}
+
+function renderProductList(products) {
+  const tbody = document.getElementById('productListBody');
+  if (!products || products.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">暂无监控商品</td></tr>';
+    return;
+  }
+  let html = '';
+  products.forEach(p => {
+    html += `<tr>
+      <td>${p.id}</td>
+      <td>${esc(p.name)}</td>
+      <td>${esc(p.model)}</td>
+      <td>${esc(p.category || '-')}</td>
+      <td>${p.target_price ? '¥' + p.target_price.toFixed(2) : '-'}</td>
+      <td>${p.max_price ? '¥' + p.max_price.toFixed(2) : '-'}</td>
+      <td>${(p.created_at || '').slice(0, 10)}</td>
+      <td><button class="btn btn-sm btn-danger" onclick="deleteProduct(${p.id})">删除</button></td>
+    </tr>`;
+  });
+  tbody.innerHTML = html;
+}
+
+async function addProduct(e) {
+  e.preventDefault();
+  const name = document.getElementById('pName').value.trim();
+  const model = document.getElementById('pModel').value.trim();
+  if (!name || !model) return;
+  try {
+    await api('/api/products', {
+      name, model,
+      category: document.getElementById('pCategory').value.trim(),
+      target_price: parseFloat(document.getElementById('pTarget').value) || 0,
+      max_price: parseFloat(document.getElementById('pMax').value) || 0,
+    });
+    document.getElementById('addForm').reset();
+    refreshProductList();
+  } catch(e) { alert('添加失败: ' + e.message); }
+}
+
+async function deleteProduct(pid) {
+  if (!confirm('确定删除该商品及其所有价格记录?')) return;
+  try {
+    await api('/api/products/' + pid, null, 'DELETE');
+    refreshProductList();
+  } catch(e) { alert('删除失败'); }
+}
+
+async function batchImport() {
+  const text = document.getElementById('batchInput').value.trim();
+  if (!text) return;
+  const lines = text.split('\n').filter(l => l.trim());
+  const items = [];
+  for (const line of lines) {
+    const parts = line.split('|').map(s => s.trim());
+    if (parts.length >= 2) {
+      items.push({
+        name: parts[0], model: parts[1],
+        category: parts[2] || '',
+        target_price: parseFloat(parts[3]) || 0,
+        max_price: parseFloat(parts[4]) || 0,
+      });
+    }
+  }
+  if (!items.length) return;
+  showLoading(`正在导入 ${items.length} 个商品...`);
+  try {
+    await api('/api/products/batch', { items });
+    document.getElementById('batchInput').value = '';
+    refreshProductList();
+  } catch(e) { alert('导入失败: ' + e.message); }
+  hideLoading();
+}
+
+async function previewBatch() {
+  const text = document.getElementById('batchInput').value.trim();
+  if (!text) return;
+  const lines = text.split('\n').filter(l => l.trim());
+  const div = document.getElementById('batchPreview');
+  div.innerHTML = `<p style="color:var(--text-secondary)">将导入 ${lines.length} 个商品:</p>`;
+  const ul = document.createElement('ul');
+  lines.forEach(l => {
+    const li = document.createElement('li');
+    li.textContent = l;
+    ul.appendChild(li);
+  });
+  div.appendChild(ul);
+}
+
+// ====== Drops ======
+async function refreshDrops() {
+  try {
+    const [drops, log] = await Promise.all([
+      api('/api/drops'), api('/api/drops/log')
+    ]);
+    const content = document.getElementById('dropsContent');
+    if (log.data && log.data.content) {
+      content.textContent = log.data.content || '暂无降价记录';
+    } else {
+      content.textContent = (drops.data || []).length === 0 ? '暂无降价记录' :
+        JSON.stringify(drops.data.slice(0, 20), null, 2);
+    }
+  } catch(e) { console.error(e); }
+}
+
+async function exportDrops(fmt) {
+  try {
+    const res = await api('/api/export/drops', { format: fmt });
+    if (res.data && res.data.url) window.location.href = res.data.url;
+  } catch(e) { alert('导出失败: ' + e.message); }
+}
+
+// ====== Settings ======
+async function refreshSettings() {
+  try {
+    const [status, sys] = await Promise.all([
+      api('/api/scheduler/status'), api('/api/status')
+    ]);
+    const s = status.data || {};
+    document.getElementById('schedBadge').textContent = s.running ?
+      `定时: 每${s.interval_hours || 3}h` : '定时: 关闭';
+    document.getElementById('schedBadge').style.background = s.running ? 'var(--success)' : 'var(--text-light)';
+    document.getElementById('schedInterval').value = s.interval_hours || 3;
+    document.getElementById('schedStartBtn').textContent = s.running ? '重启' : '启动';
+
+    const info = document.getElementById('schedInfo');
+    if (s.running) {
+      info.innerHTML = `状态: 运行中 | 间隔: ${s.interval_hours}h | 上次: ${s.last_run_at || '--'} | 下次: ${s.next_run_at || '--'}`;
+      info.style.color = 'var(--success)';
+    } else {
+      info.innerHTML = '状态: 未启动';
+      info.style.color = 'var(--text-light)';
+    }
+
+    const sysInfo = document.getElementById('sysInfo');
+    sysInfo.textContent = JSON.stringify({ status: sys.data }, null, 2);
+  } catch(e) { console.error(e); }
+}
+
+async function updateScheduler(e) {
+  e.preventDefault();
+  const interval = parseFloat(document.getElementById('schedInterval').value);
+  showLoading('配置定时任务...');
+  try {
+    await api('/api/scheduler/start', { interval_hours: interval });
+    await refreshSettings();
+  } catch(e) { alert('操作失败: ' + e.message); }
+  hideLoading();
+}
+
+async function stopSched() {
+  try {
+    await api('/api/scheduler/stop');
+    await refreshSettings();
+  } catch(e) { alert(e.message); }
+}
+
+async function manualCleanup() {
+  try {
+    const res = await api('/api/db/cleanup', {});
+    document.getElementById('cleanupResult').textContent = '清理完成';
+    setTimeout(() => { document.getElementById('cleanupResult').textContent = ''; }, 3000);
+  } catch(e) { alert(e.message); }
+}
+
+// ====== Helpers ======
+function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function formatNum(n) { if (!n) return '0'; if (n >= 10000) return (n / 10000).toFixed(1) + '万'; return n.toLocaleString(); }
+
+// Override fetch for DELETE method
+const origFetch = window.fetch;
+window.fetch = async function(url, opts) {
+  opts = opts || {};
+  if (opts.method === 'DELETE') {
+    opts.method = 'POST';
+    opts.headers = opts.headers || { 'Content-Type': 'application/json' };
+    const u = url + '?' + new URLSearchParams({ _method: 'DELETE' });
+    return origFetch(u, opts);
+  }
+  return origFetch(url, opts);
+};
+
+// ====== Init ======
+document.addEventListener('DOMContentLoaded', () => {
+  refreshDashboard();
+});
+</script>
+</body>
+</html>

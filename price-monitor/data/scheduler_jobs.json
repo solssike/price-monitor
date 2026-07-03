@@ -1,0 +1,8 @@
+[
+  {
+    "id": "price_monitor",
+    "name": "价格监控任务",
+    "interval_seconds": 10800.0,
+    "next_run_time": "2026-07-03 11:14:52.866140+00:00"
+  }
+]
